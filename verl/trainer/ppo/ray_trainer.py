@@ -1137,6 +1137,12 @@ class RayPPOTrainer:
 
                 batch: DataProto = DataProto.from_single_dict(batch_dict)
 
+                # sort batch data base on turn counts
+                turn_counts = [len(extra_info["bins"]) for extra_info in batch.non_tensor_batch["extra_info"]]
+                global_partition_lst = get_seqlen_balanced_partitions(turn_counts, self.actor_rollout_wg.world_size, equal_size=True)
+                global_idx = torch.tensor([j for partition in global_partition_lst for j in partition])
+                batch.reorder(global_idx)
+
                 # pop those keys for generation
                 batch_keys_to_pop = ["input_ids", "attention_mask", "position_ids"]
                 non_tensor_batch_keys_to_pop = ["raw_prompt_ids"]
@@ -1196,6 +1202,9 @@ class RayPPOTrainer:
                             del gen_baseline_batch, gen_baseline_output
                     
                     batch = gen_batch_output
+                    print(f"Origin train batch size = {self.config.data.train_batch_size}, multistep batch size = {int(batch.batch.batch_size[0])}")
+                    # self.config.data.train_batch_size = int(batch.batch.batch_size[0])
+                    
                     
                     # FIX uid
                     # batch.non_tensor_batch["uid"] = np.array(

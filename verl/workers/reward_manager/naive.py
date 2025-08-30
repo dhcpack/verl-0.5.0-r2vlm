@@ -80,10 +80,16 @@ class NaiveRewardManager:
             num_turns = data_item.non_tensor_batch.get("__num_turns__", None)
             bin = data_item.non_tensor_batch.get("bin", None)
             progress = data_item.non_tensor_batch.get("progress", None)
+            delta_progress = data_item.non_tensor_batch.get("delta_progress", None)
+            delta_predict_progress = data_item.non_tensor_batch.get("delta_predict_progress", None)
+            delta_mae =  data_item.non_tensor_batch.get("delta_mae", None)
             
             extra_info["num_turns"] = num_turns
             extra_info["bin"] = bin
             extra_info["progress"] = progress
+            extra_info["delta_progress"] = delta_progress
+            extra_info["delta_predict_progress"] = delta_predict_progress
+            extra_info["delta_mae"] = delta_mae
 
             score = self.compute_score(
                 data_source=data_source,

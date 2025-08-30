@@ -170,6 +170,60 @@ def compute_data_metrics(batch: DataProto, use_critic: bool = True) -> dict[str,
         "prompt_length/clip_ratio": torch.mean(torch.eq(prompt_length, max_prompt_length).float()).detach().item(),
     }
 
+    if 'score' in batch.non_tensor_batch:
+        score = batch.non_tensor_batch['score']
+        metrics['reward/mean'] = sum(score) / len(score)
+        metrics['reward/max'] = max(score)
+        metrics['reward/min'] = min(score)
+
+    if 'format_reward' in batch.non_tensor_batch:
+        format_reward = batch.non_tensor_batch['format_reward']
+        metrics['format_reward/mean'] = sum(format_reward) / len(format_reward)
+        metrics['format_reward/max'] = max(format_reward)
+        metrics['format_reward/min'] = min(format_reward)
+    
+    if 'bin_reward' in batch.non_tensor_batch:
+        bin_reward = batch.non_tensor_batch['bin_reward']
+        metrics['bin_reward/mean'] = sum(bin_reward) / len(bin_reward)
+        metrics['bin_reward/max'] = max(bin_reward)
+        metrics['bin_reward/min'] = min(bin_reward)
+
+    if 'bin_w_reward' in batch.non_tensor_batch:
+        bin_w_reward = batch.non_tensor_batch['bin_w_reward']
+        metrics['bin_w_reward/mean'] = sum(bin_w_reward) / len(bin_w_reward)
+        metrics['bin_w_reward/max'] = max(bin_w_reward)
+        metrics['bin_w_reward/min'] = min(bin_w_reward)
+    
+    if 'mae_reward' in batch.non_tensor_batch:
+        mae_reward = batch.non_tensor_batch['mae_reward']
+        metrics['mae_reward/mean'] = sum(mae_reward) / len(mae_reward)
+        metrics['mae_reward/max'] = max(mae_reward)
+        metrics['mae_reward/min'] = min(mae_reward)
+
+    if 'delta_reward' in batch.non_tensor_batch:
+        delta_reward = batch.non_tensor_batch['delta_reward']
+        metrics['delta_reward/mean'] = sum(delta_reward) / len(delta_reward)
+        metrics['delta_reward/max'] = max(delta_reward)
+        metrics['delta_reward/min'] = min(delta_reward)
+    
+    if 'delta_mae_reward' in batch.non_tensor_batch:
+        delta_reward = batch.non_tensor_batch['delta_mae_reward']
+        metrics['delta_mae_reward/mean'] = sum(delta_reward) / len(delta_reward)
+        metrics['delta_mae_reward/max'] = max(delta_reward)
+        metrics['delta_mae_reward/min'] = min(delta_reward)
+
+    if 'finish_reward' in batch.non_tensor_batch:
+        finish_reward = batch.non_tensor_batch['finish_reward']
+        metrics['finish_reward/mean'] = sum(finish_reward) / len(finish_reward)
+        metrics['finish_reward/max'] = max(finish_reward)
+        metrics['finish_reward/min'] = min(finish_reward)
+    
+    if 'mse_reward' in batch.non_tensor_batch:
+        mse_reward = batch.non_tensor_batch['mse_reward']
+        metrics['mse_reward/mean'] = sum(mse_reward) / len(mse_reward)
+        metrics['mse_reward/max'] = max(mse_reward)
+        metrics['mse_reward/min'] = min(mse_reward)
+
     # multi-turn conversation
     if "__num_turns__" in batch.non_tensor_batch:
         num_turns = batch.non_tensor_batch["__num_turns__"]

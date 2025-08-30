@@ -295,8 +295,10 @@ class AgentLoopWorker:
         sampling_params = dict(
             temperature=config.temperature,
             top_p=config.top_p,
+            top_k=config.top_k,
             repetition_penalty=1.0,
         )
+        print(f"{sampling_params=}")
 
         # override sampling params for validation
         if batch.meta_info.get("validate", False):
@@ -337,8 +339,9 @@ class AgentLoopWorker:
             else:
                 raise ValueError(f"Unexpected output type: {type(output)}")
         outputs = flatten_outputs
+        random.shuffle(outputs)
+        outputs = outputs[:len(outputs) // 8 * 8]
         output = self._postprocess(outputs)
-        
         return output
     
 
@@ -425,14 +428,14 @@ class AgentLoopWorker:
         batch_size = len(input_ids)
         response_length = response_ids.size(1)
         delta_position_id = torch.arange(1, response_length + 1, device=position_ids.device)
-        delta_position_id = delta_position_id.unsqueeze(0).expand(batch_size, -1)
+        delta_position_id = delta_position_id.unsqueeze(0).expand(batch_size, -1)  # [B, response_len]
 
         if position_ids.dim() == 3:  # qwen2vl mrope
             delta_position_id = delta_position_id.view(batch_size, 1, -1).expand(batch_size, 3, -1)  # [B, 3, response_len]
         else:
             assert False
         response_position_ids = position_ids[..., -1:] + delta_position_id
-        position_ids = torch.cat([position_ids, response_position_ids], dim=-1)
+        position_ids = torch.cat([position_ids, response_position_ids], dim=-1)  # [B, 3, prompt_len + response_len]
 
         # Generate multiturn batch
         batch = TensorDict(
@@ -457,7 +460,8 @@ class AgentLoopWorker:
                 if not isinstance(val, torch.Tensor):
                     non_tensor_batch[key].append(val)
             non_tensor_batch["data_source"].append("egocentric")  # Assuming all inputs are from egocentric data source
-            non_tensor_batch["uid"].append(data_to_uid[f"{input.data_info['item_id']} - {input.data_info['step_id']}"])  # Same item_id and same step_id with same uid
+            non_tensor_batch["uid"].append(str(uuid.uuid4()))
+            # non_tensor_batch["uid"].append(data_to_uid[f"{input.data_info['item_id']} - {input.data_info['step_id']}"])  # Same item_id and same step_id with same uid
 
         for key, val in non_tensor_batch.items():
             non_tensor_batch[key] = np.array(val, dtype=object)

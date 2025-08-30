@@ -20,13 +20,17 @@ logger.setLevel(os.getenv("VERL_LOGGING_LEVEL", "WARN"))
 
 
 SYSTEM_PROMPT = """You are a professional assistant skilled in understanding temporal videos and estimating task progress.
-You will be given a previous chain of thought (CoT) that summarizes the key steps already completed and the remaining unfinished steps, along with incremental egocentric video frames.
-Your job is to understand the steps that have already been completed, update the chain of thought and estimate the current task progress based on the newly observed video frames. Use the following output format:
+You will be given a history chain of thought (CoT) summarizing completed and remaining steps, along with incremental egocentric video frames.
+Your task is to:
+1. Analyze the new frames to detect any completed actions or state changes.
+2. Update the list of completed steps and revise the remaining steps accordingly. (Merge, split, or reorder steps if necessary)
+3. Estimate the overall task completion progress as a percentage, based on the proportion of completed steps made toward the full task. (eg. finish 1 of 3 tasks, progress is 33~66)
+Use the following output format:
 <think>
-Updated chain of thought based on previous CoT and current observations, revising both the completed steps and the unfinished steps.
+[Updated chain of thought: clearly list revised completed steps and remaining steps.]
 </think>
 <answer>
-Task completion progress, an integer between 0 and 100.
+[Task completion percentage based on the proportion of completed steps, an integer between 0 and 100]
 </answer>
 
 History CoT: {history_cot}
@@ -57,22 +61,25 @@ class MultiTurnAgentLoop(AgentLoopBase):
         request_id = uuid4().hex
 
         multistep_images = extra_info['multistep_images']
-        num_turns = len(multistep_images) // 3
-        assert num_turns * 3 == len(multistep_images), f"Number of images({len(multistep_images)}) must be a multiple of 3 for multi-turn({num_turns}) processing."
+        per_turn_image_count = extra_info.get('per_turn_image_count', 3)
+        num_turns = len(multistep_images) // per_turn_image_count
+        assert num_turns * per_turn_image_count == len(multistep_images), f"Number of images({len(multistep_images)}) must be a multiple of {per_turn_image_count} for multi-turn({num_turns}) processing."
         multiturn_output = []
 
-        history_cot = "This is the initial step, no history available."
+        history_cot = "This is the initial step, with no history CoT available. Please generate an initial task decomposition based on your understanding of the task and the observed video content, identifying completed and incomplete steps. Output in the format specified above."
+        history_p = 0
+        history_mae = 0
         for idx in range(num_turns):
             current_messages = [
                 {
                     "role": "user",
-                    "content": [
-                        {"type": "text", "text": SYSTEM_PROMPT.format(history_cot=history_cot)},
-                        {"type": "image", "image": multistep_images[idx * 3 + 0]["image"]},
-                        {"type": "image", "image": multistep_images[idx * 3 + 1]["image"]},
-                        {"type": "image", "image": multistep_images[idx * 3 + 2]["image"]},
-                        {"type": "text", "text": "\nQuestion: " + messages[0]["content"] + "\nOutput: "},
-                    ]
+                    "content": 
+                        [{"type": "text", "text": SYSTEM_PROMPT.format(history_cot=history_cot)}]
+                        + [
+                            {"type": "image", "image": multistep_images[idx * per_turn_image_count + j]["image"]}
+                            for j in range(per_turn_image_count)
+                        ]
+                        + [{"type": "text", "text": "\nQuestion: " + messages[0]["content"] + "\nOutput: "}],
                 },
             ]
 
@@ -81,7 +88,7 @@ class MultiTurnAgentLoop(AgentLoopBase):
 
                 raw_prompt = self.processor.apply_chat_template(current_messages, add_generation_prompt=True, tokenize=False)
                 multi_modal_data = {}
-                images = [process_image(image) for image in multistep_images[idx * 3 + 0 : idx * 3 + 3]]
+                images = [process_image(image) for image in multistep_images[idx * per_turn_image_count + 0 : idx * per_turn_image_count + per_turn_image_count]]
                 multi_modal_data["image"] = images
 
                 model_inputs = self.processor(text=[raw_prompt], images=images, videos=None, return_tensors="pt")
@@ -136,6 +143,7 @@ class MultiTurnAgentLoop(AgentLoopBase):
                 row_dict["step_id"] = idx
                 row_dict["bin"] = extra_info['bins'][idx]
                 row_dict["progress"] = extra_info['progresses'][idx]
+                row_dict["delta_progress"] = extra_info['progresses'][idx] - extra_info['progresses'][idx - 1] if idx > 0 else extra_info['progresses'][idx]
                 row_dict["reward_model"] = {"ground_truth": f'{row_dict["progress"]},{row_dict["bin"]}'}
 
                 return row_dict
@@ -151,21 +159,38 @@ class MultiTurnAgentLoop(AgentLoopBase):
                     request_id=request_id, prompt=prompt, sampling_params=sampling_params
                 )
                 response_mask = [1] * len(response_ids)  # No tool response
+            
+                history_cot = self.processor.decode(response_ids[: self.response_length], skip_special_tokens=True)
+                match = re.search(r"<answer>(.*?)</answer>", history_cot, re.DOTALL)
+                if match:
+                    answer = match.group(1).strip().strip('.').strip()
+                    try:
+                        answer = int(answer)
+                    except ValueError:
+                        answer = 0
+                else:
+                    answer = 0
+                
+                delta_predict_progress = answer - history_p
+                history_p = answer
+                row_dict["delta_predict_progress"] = delta_predict_progress
+                mae = abs(answer - row_dict["progress"])
+                row_dict['delta_mae'] = history_mae - mae
+                history_mae = mae
+
+                match = re.search(r"<think>(.*?)</think>", history_cot, re.DOTALL)
+                if match:
+                    history_cot = match.group(1).strip()
+                else:
+                    history_cot = history_cot
 
                 multiturn_output.append(AgentLoopOutput(
                     prompt_ids=row_dict.pop("prompt_ids"),
                     data_info=row_dict,
                     response_ids=response_ids[: self.response_length],
                     response_mask=response_mask[: self.response_length],
-                    num_turns=2 * num_turns + 1,
+                    num_turns=1,
                     metrics=metrics,
                 ))
-            
-            history_cot = self.processor.decode(response_ids[: self.response_length], skip_special_tokens=True)
-            match = re.search(r"<think>(.*?)</think>", history_cot, re.DOTALL)
-            if match:
-                history_cot = match.group(1).strip()
-            else:
-                history_cot = history_cot
-            
+                
         return multiturn_output
