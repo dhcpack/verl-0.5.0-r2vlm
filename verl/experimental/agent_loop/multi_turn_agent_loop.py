@@ -61,7 +61,7 @@ class MultiTurnAgentLoop(AgentLoopBase):
         request_id = uuid4().hex
 
         multistep_images = extra_info['multistep_images']
-        per_turn_image_count = extra_info.get('per_turn_image_count', 3)
+        per_turn_image_count = extra_info['per_turn_image_count']
         num_turns = len(multistep_images) // per_turn_image_count
         assert num_turns * per_turn_image_count == len(multistep_images), f"Number of images({len(multistep_images)}) must be a multiple of {per_turn_image_count} for multi-turn({num_turns}) processing."
         multiturn_output = []
